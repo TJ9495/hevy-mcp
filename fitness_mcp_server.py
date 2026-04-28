@@ -1,6 +1,7 @@
 import os
 import requests
 import uvicorn
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 from starlette.applications import Starlette
@@ -24,6 +25,7 @@ HEVY_BASE_URL = "https://api.hevyapp.com/v1"
 def hevy_get(path: str, params: dict | None = None):
     if not HEVY_API_KEY:
         raise ValueError("HEVY_API_KEY missing")
+
     response = requests.get(
         f"{HEVY_BASE_URL}{path}",
         headers={
@@ -38,23 +40,29 @@ def hevy_get(path: str, params: dict | None = None):
 
 
 @mcp.tool()
-async def get_recent_workouts(limit: int = 5) -> str:
-    """Get recent Hevy workouts."""
+async def get_recent_workouts(limit: int = 5, days_back: int = 90) -> str:
+    """Get recent Hevy workouts from the last X days."""
     try:
-        data = hevy_get("/workouts", {"limit": limit})
-        workouts = data.get("data", [])
+        date_from = (datetime.utcnow() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+        data = hevy_get("/workouts", {"page": 1, "pageSize": limit, "since": date_from})
+
+        workouts = data.get("data", []) or data.get("workouts", [])
 
         if not workouts:
-            return "No recent Hevy workouts found."
+            return f"No workouts found in the last {days_back} days."
 
         lines = []
         for workout in workouts:
-            name = workout.get("name", "Workout")
-            date = workout.get("date", "Unknown date")
-            duration = workout.get("duration_seconds")
+            name = workout.get("title") or workout.get("name") or "Workout"
+            date = workout.get("start_time") or workout.get("date") or "Unknown date"
+            duration = workout.get("duration_seconds") or workout.get("duration")
+
             if duration:
-                minutes = round(duration / 60)
-                lines.append(f"• {name} — {date} — {minutes} min")
+                try:
+                    minutes = round(int(duration) / 60)
+                    lines.append(f"• {name} — {date} — {minutes} min")
+                except Exception:
+                    lines.append(f"• {name} — {date} — {duration}")
             else:
                 lines.append(f"• {name} — {date}")
 
@@ -79,11 +87,13 @@ async def get_workout_by_id(workout_id: str) -> str:
     """Get details for a specific Hevy workout by ID."""
     try:
         workout = hevy_get(f"/workouts/{workout_id}")
-        name = workout.get("name", "Workout")
-        date = workout.get("date", "Unknown date")
+
+        name = workout.get("title") or workout.get("name") or "Workout"
+        date = workout.get("start_time") or workout.get("date") or "Unknown date"
         exercises = workout.get("exercises", [])
 
         lines = [f"{name} — {date}", ""]
+
         for exercise in exercises:
             title = exercise.get("title", "Exercise")
             sets = exercise.get("sets", [])
@@ -97,7 +107,7 @@ async def get_workout_by_id(workout_id: str) -> str:
 @mcp.resource("hevy://recent-workouts")
 async def recent_workouts_resource() -> str:
     """Recent Hevy workouts resource."""
-    return await get_recent_workouts(5)
+    return await get_recent_workouts(5, 90)
 
 
 async def healthcheck(request):
