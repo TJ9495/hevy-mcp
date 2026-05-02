@@ -53,6 +53,7 @@ async def get_recent_workouts(limit: int = 5, days_back: int = 90) -> str:
 
         lines = []
         for workout in workouts:
+            workout_id = workout.get("id", "unknown-id")  # FIX: include the UUID
             name = workout.get("title") or workout.get("name") or "Workout"
             date = workout.get("start_time") or workout.get("date") or "Unknown date"
             duration = workout.get("duration_seconds") or workout.get("duration")
@@ -60,11 +61,11 @@ async def get_recent_workouts(limit: int = 5, days_back: int = 90) -> str:
             if duration:
                 try:
                     minutes = round(int(duration) / 60)
-                    lines.append(f"• {name} — {date} — {minutes} min")
+                    lines.append(f"• {name} (ID: {workout_id}) — {date} — {minutes} min")
                 except Exception:
-                    lines.append(f"• {name} — {date} — {duration}")
+                    lines.append(f"• {name} (ID: {workout_id}) — {date} — {duration}")
             else:
-                lines.append(f"• {name} — {date}")
+                lines.append(f"• {name} (ID: {workout_id}) — {date}")
 
         return "Recent Hevy workouts:\n" + "\n".join(lines)
     except Exception as e:
@@ -97,7 +98,12 @@ async def get_workout_by_id(workout_id: str) -> str:
         for exercise in exercises:
             title = exercise.get("title", "Exercise")
             sets = exercise.get("sets", [])
-            lines.append(f"{title}: {len(sets)} sets")
+            set_details = []
+            for s in sets:
+                weight = s.get("weight_kg") or s.get("weight") or 0
+                reps = s.get("reps", 0)
+                set_details.append(f"{reps} reps @ {weight}kg")
+            lines.append(f"  {title}: {len(sets)} sets — {', '.join(set_details)}")
 
         return "\n".join(lines)
     except Exception as e:
